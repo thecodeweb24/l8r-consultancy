@@ -608,7 +608,22 @@ function PublicSite({ onConsult }) {
   const [site, setSite] = useState({ settings: {}, services: [], articles: [], testimonials: [], industries: [], caseStudies: [], projects: [], companies: [] });
   const [legalPage, setLegalPage] = useState('');
   useEffect(() => {
-    api('/public/site').then(setSite).catch((error) => console.error('Could not load published website content:', error.message));
+    api('/public/site').then((publishedSite) => {
+      if (!publishedSite || typeof publishedSite !== 'object' || Array.isArray(publishedSite) || !publishedSite.settings || typeof publishedSite.settings !== 'object') {
+        throw new Error('The website content endpoint returned an invalid response.');
+      }
+      setSite((currentSite) => ({
+        ...currentSite,
+        ...publishedSite,
+        services: Array.isArray(publishedSite.services) ? publishedSite.services : [],
+        articles: Array.isArray(publishedSite.articles) ? publishedSite.articles : [],
+        testimonials: Array.isArray(publishedSite.testimonials) ? publishedSite.testimonials : [],
+        industries: Array.isArray(publishedSite.industries) ? publishedSite.industries : [],
+        caseStudies: Array.isArray(publishedSite.caseStudies) ? publishedSite.caseStudies : [],
+        projects: Array.isArray(publishedSite.projects) ? publishedSite.projects : [],
+        companies: Array.isArray(publishedSite.companies) ? publishedSite.companies : [],
+      }));
+    }).catch((error) => console.error('Could not load published website content:', error.message));
   }, []);
   const settings = site.settings;
 
@@ -715,7 +730,7 @@ function PublicSite({ onConsult }) {
           <div><h4>CONNECT</h4><a href={`mailto:${settings.email || 'l8rconsultancy@gmail.com'}`}>{settings.email || 'l8rconsultancy@gmail.com'}</a><a href={`tel:${(settings.phone || '+917567490201').replaceAll(' ', '')}`}>{settings.phone || '+91 7567490201'}</a><a href={`https://wa.me/${(settings.phone || '+917567490201').replace(/\D/g, '')}`} target="_blank" rel="noreferrer">WhatsApp</a></div>
           <button className="footer-top" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>BACK TO TOP <ArrowUpRight size={14} /></button>
         </div>
-        <div className="footer-bottom"><span>© {new Date().getFullYear()} L8R CONSULTANCY</span><div><button onClick={() => setLegalPage('privacy')}>Privacy policy</button><button onClick={() => setLegalPage('terms')}>Terms & conditions</button></div></div>
+        <div className="footer-bottom"><span>© {new Date().getFullYear()} L8R CONSULTANCY</span><div><a href="/privacy-policy.html">Privacy policy</a><button onClick={() => setLegalPage('terms')}>Terms & conditions</button></div></div>
       </footer>
       <a className="whatsapp" href={`https://wa.me/${(settings.phone || '+917567490201').replace(/\D/g, '')}`} target="_blank" rel="noreferrer" aria-label="Chat on WhatsApp"><Send size={19} /></a>
       {legalPage && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={legalPage === 'privacy' ? 'Privacy policy' : 'Terms and conditions'}><article className="article-modal">
