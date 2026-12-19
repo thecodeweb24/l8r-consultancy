@@ -14,25 +14,35 @@ const root = path.dirname(fileURLToPath(import.meta.url));
 const dataDir = path.resolve(process.env.DATA_DIR || (process.env.VERCEL ? '/tmp/l8r-data' : path.join(root, 'data')));
 fs.mkdirSync(dataDir, { recursive: true });
 const { Pool } = pg;
-const pool = new Pool({
-  connectionString: getDatabaseUrl(),
-  ssl: process.env.PGSSL === 'disable' ? false : { rejectUnauthorized: process.env.PGSSL_REJECT_UNAUTHORIZED === 'true' },
-  max: Number(process.env.PGPOOL_MAX || (process.env.VERCEL ? 1 : 10)),
-  idleTimeoutMillis: 30_000,
-  connectionTimeoutMillis: 10_000
-});
-pool.on('error', (error) => console.error('Unexpected PostgreSQL pool error:', error.message));
+let pool = null;
+let startupDatabaseError = '';
+try {
+  pool = new Pool({
+    connectionString: getDatabaseUrl(),
+    ssl: process.env.PGSSL === 'disable' ? false : { rejectUnauthorized: process.env.PGSSL_REJECT_UNAUTHORIZED === 'true' },
+    max: Number(process.env.PGPOOL_MAX || (process.env.VERCEL ? 1 : 10)),
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 10_000
+  });
+  pool.on('error', (error) => console.error('Unexpected PostgreSQL pool error:', error.message));
+} catch (error) {
+  startupDatabaseError = error.message;
+  console.error('Database is not configured:', error.message);
+}
 
 const statement = (sql) => ({
   async get(...values) {
+    if (!pool) throw new Error('DATABASE_URL is required.');
     const result = await pool.query(postgresSql(sql), values);
     return result.rows[0];
   },
   async all(...values) {
+    if (!pool) throw new Error('DATABASE_URL is required.');
     const result = await pool.query(postgresSql(sql), values);
     return result.rows;
   },
   async run(...values) {
+    if (!pool) throw new Error('DATABASE_URL is required.');
     const result = await pool.query(postgresSql(sql), values);
     return { changes: result.rowCount };
   }
@@ -52,22 +62,32 @@ const defaultSettings = {
   terms_text: 'Add your approved terms and conditions before publishing this website.',
   site_url: ''
 };
-const schemaState = await pool.query("SELECT to_regclass('public.users') AS users");
-if (!schemaState.rows[0].users) {
-  throw new Error('Supabase schema is not installed. Run migrations/001_initial_schema.sql in the Supabase SQL Editor.');
-}
-const companySchema = await pool.query("SELECT to_regclass('public.client_companies') AS client_companies");
-if (!companySchema.rows[0].client_companies) {
-  throw new Error('Client company management is not installed. Run migrations/003_client_companies.sql in the Supabase SQL Editor.');
-}
-if (process.env.VERCEL) {
-  const uploadSchema = await pool.query("SELECT to_regclass('public.project_uploads') AS project_uploads");
-  if (!uploadSchema.rows[0].project_uploads) {
-    throw new Error('Vercel image storage is not configured. Run migrations/002_vercel_uploads.sql in the Supabase SQL Editor.');
+if (pool) {
+  try {
+    const schemaState = await pool.query("SELECT to_regclass('public.users') AS users");
+    if (!schemaState.rows[0].users) {
+      startupDatabaseError = 'Supabase schema is not installed. Run migrations/001_initial_schema.sql in the Supabase SQL Editor.';
+    } else {
+      const companySchema = await pool.query("SELECT to_regclass('public.client_companies') AS client_companies");
+      if (!companySchema.rows[0].client_companies) {
+        startupDatabaseError = 'Client company management is not installed. Run migrations/003_client_companies.sql in the Supabase SQL Editor.';
+      }
+      if (process.env.VERCEL && !startupDatabaseError) {
+        const uploadSchema = await pool.query("SELECT to_regclass('public.project_uploads') AS project_uploads");
+        if (!uploadSchema.rows[0].project_uploads) {
+          startupDatabaseError = 'Vercel image storage is not configured. Run migrations/002_vercel_uploads.sql in the Supabase SQL Editor.';
+        }
+      }
+      if (!startupDatabaseError) {
+        for (const [key, value] of Object.entries(defaultSettings)) {
+          await statement('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)').run(key, value);
+        }
+      }
+    }
+  } catch (error) {
+    startupDatabaseError = error.message;
   }
-}
-for (const [key, value] of Object.entries(defaultSettings)) {
-  await statement('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)').run(key, value);
+  if (startupDatabaseError) console.error('Database startup check failed:', startupDatabaseError);
 }
 
 const app = express();
@@ -276,8 +296,14 @@ async function sendEnquiryNotification(lead) {
 
 api.use(checkOrigin);
 api.get('/health', async (_req, res) => {
-  await pool.query('SELECT 1');
-  res.json({ ok: true, database: 'postgres' });
+  if (!pool) return res.status(503).json({ ok: false, database: 'unconfigured', error: 'DATABASE_URL is not configured.' });
+  if (startupDatabaseError) return res.status(503).json({ ok: false, database: 'postgres', error: startupDatabaseError });
+  try {
+    await pool.query('SELECT 1');
+    res.json({ ok: true, database: 'postgres' });
+  } catch (error) {
+    res.status(503).json({ ok: false, database: 'postgres', error: 'Database connection failed.' });
+  }
 });
 api.get('/public/site', async (_req, res) => {
   const settings = await settingsObject();
@@ -340,6 +366,9 @@ api.post('/public/enquiries', rateLimit({ windowMs: 60 * 60 * 1000, max: 8, key:
     catch (error) { console.error('Enquiry notification failed:', error.message); }
     res.status(201).json({ id: lead.id, notificationSent });
   } catch (error) {
+    if (/DATABASE_URL|ECONN|ENOTFOUND|ETIMEDOUT|password authentication|relation .* does not exist|column .* does not exist/i.test(error.message || '')) {
+      return res.status(503).json({ error: 'The enquiry service is temporarily unavailable. Please try again shortly.' });
+    }
     if (!error.code) return fail(res, 400, error.message);
     next(error);
   }
@@ -625,11 +654,13 @@ function validatePublishedArticle(article) {
     throw new Error('Add the article body and an SEO description before publishing.');
   }
 }
-for (const service of await statement("SELECT id,title FROM services WHERE published = 1 AND slug = ''").all()) {
-  await statement('UPDATE services SET slug = ? WHERE id = ?').run(await uniqueServiceSlug(service.title, '', service.id), service.id);
-}
-for (const article of await statement("SELECT id,title FROM articles WHERE published = 1 AND slug = ''").all()) {
-  await statement('UPDATE articles SET slug = ? WHERE id = ?').run(await uniqueArticleSlug(article.title, '', article.id), article.id);
+if (pool && !startupDatabaseError) {
+  for (const service of await statement("SELECT id,title FROM services WHERE published = 1 AND slug = ''").all()) {
+    await statement('UPDATE services SET slug = ? WHERE id = ?').run(await uniqueServiceSlug(service.title, '', service.id), service.id);
+  }
+  for (const article of await statement("SELECT id,title FROM articles WHERE published = 1 AND slug = ''").all()) {
+    await statement('UPDATE articles SET slug = ? WHERE id = ?').run(await uniqueArticleSlug(article.title, '', article.id), article.id);
+  }
 }
 
 api.get('/crm/projects', async (req, res) => {
