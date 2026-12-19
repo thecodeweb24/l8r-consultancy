@@ -1085,6 +1085,9 @@ app.get('/projects/:slug', async (req, res) => {
   res.send(await seoPage({ title, description, canonical: project.canonical_url || canonical, body, structuredData, image: project.cover_image }));
 });
 app.get('/', async (req, res) => {
+  if (!pool || startupDatabaseError) {
+    return res.sendFile(path.join(root, production ? 'dist' : '', 'index.html'));
+  }
   const origin = await canonicalOrigin(req);
   const settings = await settingsObject();
   const services = await statement("SELECT title,description,slug FROM services WHERE published = 1 ORDER BY sort_order, created_at").all();

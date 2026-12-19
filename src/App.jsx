@@ -24,10 +24,25 @@ function ConsultationModal({ open, onClose, services, phone }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   if (!open) return null;
+  function createWhatsAppLink(enquiry, leadReference = '') {
+    const whatsAppMessage = [
+      'New L8R Consultancy enquiry',
+      ...(leadReference ? [`CRM reference: ${leadReference}`] : []),
+      `Name: ${enquiry.name}`,
+      `Phone: ${enquiry.phone}`,
+      `Email: ${enquiry.email}`,
+      `Company: ${enquiry.company || 'Not provided'}`,
+      `Service: ${enquiry.service || 'Not specified'}`,
+      `Preferred contact: ${enquiry.preferredContact}`,
+      `Requirement: ${enquiry.message}`
+    ].join('\n');
+    return `https://wa.me/${String(phone || '+91 7567490201').replace(/\D/g, '')}?text=${encodeURIComponent(whatsAppMessage)}`;
+  }
   async function submit(event) {
     event.preventDefault();
     setBusy(true);
     setError('');
+    setWhatsAppHref('');
     const form = new FormData(event.currentTarget);
     const enquiry = {
       name: form.get('name'),
@@ -47,21 +62,11 @@ function ConsultationModal({ open, onClose, services, phone }) {
         }
       });
       setLeadId(result.id);
-      const whatsAppMessage = [
-        'New L8R Consultancy enquiry',
-        `CRM reference: ${result.id}`,
-        `Name: ${enquiry.name}`,
-        `Phone: ${enquiry.phone}`,
-        `Email: ${enquiry.email}`,
-        `Company: ${enquiry.company || 'Not provided'}`,
-        `Service: ${enquiry.service || 'Not specified'}`,
-        `Preferred contact: ${enquiry.preferredContact}`,
-        `Requirement: ${enquiry.message}`
-      ].join('\n');
-      setWhatsAppHref(`https://wa.me/${String(phone || '+91 7567490201').replace(/\D/g, '')}?text=${encodeURIComponent(whatsAppMessage)}`);
+      setWhatsAppHref(createWhatsAppLink(enquiry, result.id));
       setSent(true);
-    } catch (requestError) {
-      setError(requestError.message);
+    } catch {
+      setWhatsAppHref(createWhatsAppLink(enquiry));
+      setError('We could not save your enquiry right now. You can still send it to L8R on WhatsApp; your message will be prefilled, and you will need to tap Send there.');
     } finally {
       setBusy(false);
     }
@@ -115,6 +120,7 @@ function ConsultationModal({ open, onClose, services, phone }) {
                 <label className="consent full"><input required type="checkbox" name="consent" /> <span>I consent to being contacted regarding this enquiry.</span></label>
               </div>
               {error && <p className="form-error" role="alert">{error}</p>}
+              {error && whatsAppHref && <a className="button success-whatsapp form-submit" href={whatsAppHref} target="_blank" rel="noopener noreferrer">CONTINUE ON WHATSAPP <ArrowRight size={16} /></a>}
               <button className="button button-dark form-submit" type="submit" disabled={busy}>{busy ? 'SENDING…' : 'SEND ENQUIRY'} <ArrowRight size={16} /></button>
             </form>
           </>
