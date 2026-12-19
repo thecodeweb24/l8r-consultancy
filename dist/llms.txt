@@ -1,0 +1,32 @@
+# L8R Consultancy
+
+L8R Consultancy is a modern business consultancy and digital solutions company based in India.
+
+Tagline: PLAN • ADVISE • GROW
+
+Official website: https://l8rconsultancy.vercel.app/
+
+## Services
+
+- Digital marketing
+- Social media marketing and management
+- Paid advertising campaigns
+- Brand awareness and positioning
+- Digital marketing strategy
+- Online presence management
+- Business and corporate website development
+- E-commerce website development
+- Landing page development
+- Portfolio and personal websites
+- Wedding invitation websites
+- Custom website solutions
+- Business growth strategy and consultancy
+- Business development and strategic guidance
+
+## Public pages
+
+- Homepage: https://l8rconsultancy.vercel.app/
+- Published services: https://l8rconsultancy.vercel.app/services/
+- Published projects: https://l8rconsultancy.vercel.app/projects/
+- Published insights: https://l8rconsultancy.vercel.app/insights/
+- XML sitemap: https://l8rconsultancy.vercel.app/sitemap.xml

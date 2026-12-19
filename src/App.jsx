@@ -870,7 +870,13 @@ function CRM() {
       ['publication_status','Publication status','select',true,['DRAFT','PUBLISHED','ARCHIVED']],['featured','Feature on homepage','checkbox'],
       ['seo_title','SEO title (max 70 characters)','text'],['meta_description','SEO description (max 170 characters)','textarea'],['focus_keyword','Focus keyword','text'],['canonical_url','Canonical URL (optional)','url']
     ],
-    articles: [['title','Article title','text',true],['category','Category','text'],['excerpt','Excerpt','textarea'],['body','Article body','textarea'],['published','Publish on website','checkbox']],
+    articles: [
+      ['title','Article title','text',true],['slug','URL slug','text'],['category','Category','text'],
+      ['excerpt','Excerpt','textarea'],['body','Article body','textarea'],
+      ['seo_title','SEO title (max 70 characters)','text'],['meta_description','SEO description (max 170 characters)','textarea'],
+      ['focus_keyword','Focus keyword','text'],['canonical_url','Canonical URL (optional)','url'],
+      ['published','Publish on website','checkbox']
+    ],
     testimonials: [['client_name','Client name','text',true],['company','Company','text'],['quote','Verified testimonial text','textarea',true],['published','Publish on website','checkbox']],
     case_studies: [['title','Project title','text',true],['industry','Industry','text'],['overview','Overview','textarea'],['challenge','Challenge','textarea'],['solution','Solution','textarea'],['results','Verified results','textarea'],['published','Publish on website','checkbox']],
     team: [['name','Full name','text',true],['email','Email','email',true],['role','Role','select',true,['ADMIN','STAFF']],['password','Temporary password (12+ characters)','password',true]],

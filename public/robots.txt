@@ -1,4 +1,7 @@
 User-agent: *
 Allow: /
 Disallow: /api/
+Disallow: /crm
+Disallow: /login
+Disallow: /admin
 Sitemap: https://l8rconsultancy.vercel.app/sitemap.xml

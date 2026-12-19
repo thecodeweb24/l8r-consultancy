@@ -79,6 +79,35 @@ app.use(helmet({ contentSecurityPolicy: false, crossOriginEmbedderPolicy: false,
 app.use(express.json({ limit: '100kb' }));
 app.use(express.urlencoded({ extended: false, limit: '20kb' }));
 
+app.use(async (req, res, next) => {
+  try {
+    if (production) {
+      const settings = await settingsObject();
+      const configured = process.env.SITE_URL || settings.site_url;
+      if (configured) {
+        let canonical;
+        try { canonical = new URL(configured); } catch { canonical = null; }
+        if (canonical) {
+          const canonicalHost = canonical.host.toLowerCase();
+          const requestHost = req.get('host') || '';
+          if (!req.secure || requestHost.toLowerCase() !== canonicalHost) {
+            if (req.method === 'GET' || req.method === 'HEAD') {
+              return res.redirect(308, `${canonical.origin}${req.originalUrl}`);
+            }
+          }
+        }
+      }
+    }
+    const host = (req.get('host') || '').toLowerCase();
+    if (host.includes('.vercel.app') && process.env.SITE_URL && !process.env.SITE_URL.includes('.vercel.app')) {
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    }
+  } catch (error) {
+    console.error('Canonical host check failed:', error.message);
+  }
+  next();
+});
+
 const id = (prefix) => `${prefix}-${crypto.randomUUID()}`;
 const tokenDigest = (token) => crypto.createHash('sha256').update(token).digest('hex');
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -98,8 +127,11 @@ async function canonicalOrigin(req) {
 async function seoPage({ title, description, canonical, body, structuredData = null, noindex = false, image = '' }) {
   const settings = await settingsObject();
   const jsonLd = structuredData ? `<script type="application/ld+json">${JSON.stringify(structuredData).replaceAll('<', '\\u003c')}</script>` : '';
-  const socialImage = image ? `${canonicalOriginFromCanonical(canonical)}${image}` : `${canonicalOriginFromCanonical(canonical)}/logo.png`;
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#063b35"><title>${escapeHtml(title)}</title><meta name="description" content="${escapeHtml(description)}"><link rel="canonical" href="${escapeHtml(canonical)}"><meta property="og:type" content="website"><meta property="og:title" content="${escapeHtml(title)}"><meta property="og:description" content="${escapeHtml(description)}"><meta property="og:url" content="${escapeHtml(canonical)}"><meta property="og:image" content="${escapeHtml(socialImage)}"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${escapeHtml(title)}"><meta name="twitter:description" content="${escapeHtml(description)}"><meta name="twitter:image" content="${escapeHtml(socialImage)}">${noindex ? '<meta name="robots" content="noindex,nofollow">' : ''}${jsonLd}<style>
+  const origin = canonicalOriginFromCanonical(canonical);
+  const socialImage = image
+    ? (/^https?:\/\//i.test(image) ? image : `${origin}${image.startsWith('/') ? image : `/${image}`}`)
+    : `${origin}/logo.png`;
+  return `<!doctype html><html lang="en-IN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#063b35"><title>${escapeHtml(title)}</title><meta name="description" content="${escapeHtml(description)}"><meta name="robots" content="${noindex ? 'noindex,nofollow' : 'index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1'}"><link rel="canonical" href="${escapeHtml(canonical)}"><meta property="og:type" content="website"><meta property="og:locale" content="en_IN"><meta property="og:site_name" content="L8R Consultancy"><meta property="og:title" content="${escapeHtml(title)}"><meta property="og:description" content="${escapeHtml(description)}"><meta property="og:url" content="${escapeHtml(canonical)}"><meta property="og:image" content="${escapeHtml(socialImage)}"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${escapeHtml(title)}"><meta name="twitter:description" content="${escapeHtml(description)}"><meta name="twitter:image" content="${escapeHtml(socialImage)}">${jsonLd}<style>
     *{box-sizing:border-box}body{margin:0;background:#faf8f2;color:#202522;font:16px/1.7 system-ui,sans-serif}header,main,footer{max-width:1180px;margin:auto;padding:28px 6%}header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #e4e3dc}header img{width:160px}header a,footer a{color:#063b35}main{min-height:70vh;padding-top:7vh;padding-bottom:8vh}main>p:first-child{color:#a5884e;font-size:12px;letter-spacing:.2em;text-transform:uppercase}h1{max-width:900px;color:#063b35;font-size:clamp(42px,8vw,82px);line-height:1.04;letter-spacing:-.05em}h2{margin-top:42px;color:#063b35;font-size:25px}p,dd{max-width:780px;color:#5e6964}figure{margin:40px 0}figure img{max-width:100%;max-height:560px;object-fit:cover}a.button{display:inline-block;margin-top:24px;padding:13px 20px;background:#c5a064;color:#092b27;text-decoration:none;letter-spacing:.1em;font-size:12px}footer{border-top:1px solid #e4e3dc;color:#75807b;font-size:13px}
     </style></head><body><header><a href="/"><img src="/logo.png" alt="L8R Consultancy"></a><a href="/#contact">REQUEST A CONSULTATION</a></header><main>${body}<a class="button" href="/#contact">LET'S CONNECT</a></main><footer><p>L8R CONSULTANCY · PLAN • ADVISE • GROW</p><a href="mailto:${escapeHtml(settings.email || 'l8rconsultancy@gmail.com')}">${escapeHtml(settings.email || 'l8rconsultancy@gmail.com')}</a></footer></body></html>`;
 }
@@ -926,19 +958,33 @@ function xmlEscape(value) {
   return String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&apos;');
 }
 app.get('/robots.txt', async (req, res) => {
-  res.type('text/plain').send(`User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: ${await canonicalOrigin(req)}/sitemap.xml\n`);
+  res.set('Cache-Control', production ? 'public, max-age=3600' : 'no-store');
+  res.type('text/plain').send(`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /crm\nDisallow: /login\nDisallow: /admin\n\nUser-agent: OAI-SearchBot\nAllow: /\n\nSitemap: ${await canonicalOrigin(req)}/sitemap.xml\n`);
+});
+app.get('/llms.txt', async (req, res) => {
+  const origin = await canonicalOrigin(req);
+  res.set('Cache-Control', production ? 'public, max-age=3600' : 'no-store');
+  res.type('text/plain').send(`# L8R Consultancy\n\nL8R Consultancy is a modern business consultancy and digital solutions company based in India.\n\nTagline: PLAN • ADVISE • GROW\n\nOfficial website: ${origin}/\n\n## Services\n\n- Digital marketing and digital marketing strategy\n- Social media marketing and management\n- Paid advertising campaigns\n- Brand awareness and positioning\n- Business and corporate website development\n- E-commerce website development\n- Landing page development\n- Portfolio and personal websites\n- Wedding invitation websites\n- Custom website solutions\n- Business growth strategy and consultancy\n- Business development and strategic guidance\n\n## Public pages\n\n- Homepage: ${origin}/\n- XML sitemap: ${origin}/sitemap.xml\n`);
 });
 app.get('/sitemap.xml', async (req, res) => {
   const origin = await canonicalOrigin(req);
   const serviceSlugs = (await statement("SELECT title,slug FROM services WHERE published = 1").all()).map((service) => service.slug || slugify(service.title));
-  const projectSlugs = await statement("SELECT slug,updated_at FROM projects WHERE publication_status = 'PUBLISHED'").all();
+  const projectSlugs = await statement("SELECT slug,updated_at,cover_image,title,image_alt FROM projects WHERE publication_status = 'PUBLISHED'").all();
   const urls = [
     { loc: `${origin}/`, changefreq: 'weekly', priority: '1.0' },
+    { loc: `${origin}/privacy-policy.html`, changefreq: 'yearly', priority: '0.3' },
     ...serviceSlugs.map((slug) => ({ loc: `${origin}/services/${encodeURIComponent(slug)}`, changefreq: 'monthly', priority: '0.8' })),
     ...projectSlugs.map((project) => ({ loc: `${origin}/projects/${encodeURIComponent(project.slug)}`, lastmod: project.updated_at, changefreq: 'monthly', priority: '0.7' })),
     ...(await statement("SELECT title,slug,created_at FROM articles WHERE published = 1").all()).map((article) => ({ loc: `${origin}/insights/${encodeURIComponent(article.slug || slugify(article.title))}`, lastmod: article.created_at, changefreq: 'monthly', priority: '0.6' }))
   ];
-  res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map((url) => `<url><loc>${xmlEscape(url.loc)}</loc>${url.lastmod ? `<lastmod>${xmlEscape(new Date(`${url.lastmod.replace(' ', 'T')}Z`).toISOString().slice(0, 10))}</lastmod>` : ''}<changefreq>${url.changefreq}</changefreq><priority>${url.priority}</priority></url>`).join('')}</urlset>`);
+  const projectImages = new Map(projectSlugs.map((project) => [project.slug, project]));
+  res.set('Cache-Control', production ? 'public, max-age=3600' : 'no-store');
+  res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">${urls.map((url) => {
+    const projectMatch = url.loc.match(/\/projects\/([^/?]+)$/);
+    const project = projectMatch ? projectImages.get(decodeURIComponent(projectMatch[1])) : null;
+    const image = project?.cover_image ? ( /^https?:\/\//i.test(project.cover_image) ? project.cover_image : `${origin}${project.cover_image.startsWith('/') ? project.cover_image : `/${project.cover_image}`}`) : '';
+    return `<url><loc>${xmlEscape(url.loc)}</loc>${url.lastmod ? `<lastmod>${xmlEscape(new Date(`${url.lastmod.replace(' ', 'T')}Z`).toISOString().slice(0, 10))}</lastmod>` : ''}<changefreq>${url.changefreq}</changefreq><priority>${url.priority}</priority>${image ? `<image:image><image:loc>${xmlEscape(image)}</image:loc>${project.image_alt ? `<image:title>${xmlEscape(project.image_alt)}</image:title>` : ''}</image:image>` : ''}</url>`;
+  }).join('')}</urlset>`);
 });
 
 app.get('/services/:slug', async (req, res) => {
@@ -951,7 +997,24 @@ app.get('/services/:slug', async (req, res) => {
   const description = service.meta_description || service.description.slice(0, 165);
   const body = `<p>OUR SERVICES</p><h1>${escapeHtml(service.title)}</h1><p>${escapeHtml(service.description)}</p>${service.who_for ? `<h2>Who this service is for</h2><p>${escapeHtml(service.who_for)}</p>` : ''}${service.problems ? `<h2>Problems we address</h2><p>${escapeHtml(service.problems)}</p>` : ''}${service.process ? `<h2>Our process</h2><p>${escapeHtml(service.process)}</p>` : ''}${faqs.map((faq) => `<h2>${escapeHtml(faq.question || 'Frequently asked question')}</h2><p>${escapeHtml(faq.answer || '')}</p>`).join('')}`;
   const settings = await settingsObject();
-  const structuredData = { '@context': 'https://schema.org', '@type': 'Service', name: service.title, description, provider: { '@type': 'Organization', name: 'L8R Consultancy', email: settings.email, telephone: settings.phone }, url: canonical };
+  const breadcrumb = { '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [
+    { '@type': 'ListItem', position: 1, name: 'Home', item: `${await canonicalOrigin(req)}/` },
+    { '@type': 'ListItem', position: 2, name: 'Services', item: `${await canonicalOrigin(req)}/#services` },
+    { '@type': 'ListItem', position: 3, name: service.title, item: canonical }
+  ] };
+  const structuredData = [{ '@context': 'https://schema.org', '@type': 'Service', name: service.title, description, provider: { '@type': 'Organization', name: 'L8R Consultancy', email: settings.email, telephone: settings.phone }, url: canonical }, breadcrumb];
+  const validFaqs = faqs.filter((faq) => faq.question && faq.answer);
+  if (validFaqs.length) {
+    structuredData.push({
+      '@context': 'https://schema.org',
+      '@type': 'FAQPage',
+      mainEntity: validFaqs.map((faq) => ({
+        '@type': 'Question',
+        name: faq.question,
+        acceptedAnswer: { '@type': 'Answer', text: faq.answer }
+      }))
+    });
+  }
   res.send(await seoPage({ title, description, canonical, body, structuredData }));
 });
 app.get('/insights/:slug', async (req, res) => {
@@ -962,7 +1025,12 @@ app.get('/insights/:slug', async (req, res) => {
   const description = article.meta_description || article.excerpt.slice(0, 165);
   const articleCanonical = article.canonical_url || canonical;
   const body = `<p>INSIGHTS / ${escapeHtml(article.category || 'PERSPECTIVE')}</p><nav aria-label="Breadcrumb"><a href="/">Home</a> / <a href="/#insights">Insights</a> / ${escapeHtml(article.title)}</nav><h1>${escapeHtml(article.title)}</h1>${article.excerpt ? `<p>${escapeHtml(article.excerpt)}</p>` : ''}<article class="article-body">${escapeHtml(article.body)}</article>`;
-  const structuredData = { '@context': 'https://schema.org', '@type': 'Article', headline: article.title, description, datePublished: article.created_at, author: { '@type': 'Organization', name: 'L8R Consultancy' }, publisher: { '@type': 'Organization', name: 'L8R Consultancy' }, mainEntityOfPage: articleCanonical };
+  const breadcrumb = { '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [
+    { '@type': 'ListItem', position: 1, name: 'Home', item: `${await canonicalOrigin(req)}/` },
+    { '@type': 'ListItem', position: 2, name: 'Insights', item: `${await canonicalOrigin(req)}/#insights` },
+    { '@type': 'ListItem', position: 3, name: article.title, item: articleCanonical }
+  ] };
+  const structuredData = [{ '@context': 'https://schema.org', '@type': 'Article', headline: article.title, description, datePublished: article.created_at, author: { '@type': 'Organization', name: 'L8R Consultancy' }, publisher: { '@type': 'Organization', name: 'L8R Consultancy' }, mainEntityOfPage: articleCanonical }, breadcrumb];
   res.send(await seoPage({ title, description, canonical: articleCanonical, body, structuredData }));
 });
 app.get('/projects/:slug', async (req, res) => {
@@ -976,12 +1044,21 @@ app.get('/projects/:slug', async (req, res) => {
   const image = project.cover_image ? `<figure><img src="${escapeHtml(project.cover_image)}" alt="${escapeHtml(project.image_alt)}" loading="eager" fetchpriority="high"></figure>` : '';
   const galleryHtml = gallery.map((url, index) => `<figure><img src="${escapeHtml(url)}" alt="${escapeHtml(project.image_alt || `${project.title} project image ${index + 1}`)}" loading="lazy"></figure>`).join('');
   const body = `<p>PROJECT / ${escapeHtml(project.category || 'PORTFOLIO')}</p><nav aria-label="Breadcrumb"><a href="/">Home</a> / <a href="/#work">Projects</a> / ${escapeHtml(project.title)}</nav><h1>${escapeHtml(project.title)}</h1>${project.client_name ? `<p>Client: ${escapeHtml(project.client_name)}</p>` : ''}${image}<p>${escapeHtml(project.overview)}</p>${project.challenge ? `<h2>Challenge</h2><p>${escapeHtml(project.challenge)}</p>` : ''}${project.solution ? `<h2>Approach & solution</h2><p>${escapeHtml(project.solution)}</p>` : ''}${project.results ? `<h2>Verified results</h2><p>${escapeHtml(project.results)}</p>` : ''}${galleryHtml}`;
-  const structuredData = { '@context': 'https://schema.org', '@type': 'CreativeWork', name: project.title, description, url: project.canonical_url || canonical, ...(project.cover_image ? { image: `${await canonicalOrigin(req)}${project.cover_image}` } : {}), ...(project.completion_date ? { datePublished: project.completion_date } : {}) };
+  const projectCanonical = project.canonical_url || canonical;
+  const breadcrumb = { '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [
+    { '@type': 'ListItem', position: 1, name: 'Home', item: `${await canonicalOrigin(req)}/` },
+    { '@type': 'ListItem', position: 2, name: 'Projects', item: `${await canonicalOrigin(req)}/#work` },
+    { '@type': 'ListItem', position: 3, name: project.title, item: projectCanonical }
+  ] };
+  const structuredData = [{ '@context': 'https://schema.org', '@type': 'CreativeWork', name: project.title, description, url: projectCanonical, ...(project.cover_image ? { image: /^https?:\/\//i.test(project.cover_image) ? project.cover_image : `${await canonicalOrigin(req)}${project.cover_image}` } : {}), ...(project.completion_date ? { datePublished: project.completion_date } : {}) }, breadcrumb];
   res.send(await seoPage({ title, description, canonical: project.canonical_url || canonical, body, structuredData, image: project.cover_image }));
 });
 app.get('/', async (req, res) => {
   const origin = await canonicalOrigin(req);
   const settings = await settingsObject();
+  const services = await statement("SELECT title,description,slug FROM services WHERE published = 1 ORDER BY sort_order, created_at").all();
+  const projects = await statement("SELECT title,slug,category,overview FROM projects WHERE publication_status = 'PUBLISHED' ORDER BY featured DESC, created_at DESC LIMIT 12").all();
+  const articles = await statement("SELECT title,excerpt,slug FROM articles WHERE published = 1 ORDER BY created_at DESC LIMIT 12").all();
   const organization = {
     '@context': 'https://schema.org',
     '@type': 'Organization',
@@ -989,12 +1066,31 @@ app.get('/', async (req, res) => {
     url: `${origin}/`,
     logo: `${origin}/logo.png`,
     email: settings.email,
-    telephone: settings.phone
+    telephone: settings.phone,
+    description: 'L8R Consultancy provides digital marketing, website development and business growth consultancy.',
+    areaServed: { '@type': 'Country', name: 'India' }
   };
-  const website = { '@context': 'https://schema.org', '@type': 'WebSite', name: 'L8R Consultancy', url: `${origin}/` };
+  const website = { '@context': 'https://schema.org', '@type': 'WebSite', name: 'L8R Consultancy', alternateName: 'L8R', url: `${origin}/`, inLanguage: 'en-IN' };
+  const webPage = { '@context': 'https://schema.org', '@type': 'WebPage', name: 'L8R Consultancy | Plan. Advise. Grow.', description: 'Digital marketing, website development and business growth consultancy for ambitious businesses.', url: `${origin}/`, inLanguage: 'en-IN', isPartOf: { '@type': 'WebSite', name: 'L8R Consultancy', url: `${origin}/` } };
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-  const additions = `<link rel="canonical" href="${escapeHtml(`${origin}/`)}"><script type="application/ld+json">${JSON.stringify(organization).replaceAll('<','\\u003c')}</script><script type="application/ld+json">${JSON.stringify(website).replaceAll('<','\\u003c')}</script>`;
-  res.type('html').send(html.replace('</head>', `${additions}</head>`));
+  const serviceLinks = services.map((service) => `<li><a href="/services/${encodeURIComponent(service.slug || slugify(service.title))}">${escapeHtml(service.title)}</a><p>${escapeHtml(service.description)}</p></li>`).join('');
+  const projectLinks = projects.map((project) => `<li><a href="/projects/${encodeURIComponent(project.slug)}">${escapeHtml(project.title)}</a><p>${escapeHtml(project.overview)}</p></li>`).join('');
+  const articleLinks = articles.map((article) => `<li><a href="/insights/${encodeURIComponent(article.slug || slugify(article.title))}">${escapeHtml(article.title)}</a><p>${escapeHtml(article.excerpt)}</p></li>`).join('');
+  const fallback = `<noscript><main><h1>Your growth. Our strategy.</h1><p>L8R Consultancy provides digital marketing, website development and business growth consultancy to help ambitious businesses move forward.</p><section><h2>Digital marketing and business growth services</h2><ul>${serviceLinks}</ul></section>${projectLinks ? `<section><h2>Selected projects</h2><ul>${projectLinks}</ul></section>` : ''}${articleLinks ? `<section><h2>Published insights</h2><ul>${articleLinks}</ul></section>` : ''}<section><h2>Plan. Advise. Grow.</h2><p><a href="/#contact">Request a consultation</a> or contact <a href="tel:${escapeHtml((settings.phone || '+917567490201').replaceAll(' ', ''))}">${escapeHtml(settings.phone || '+91 7567490201')}</a>.</p></section></main></noscript>`;
+  const title = 'L8R Consultancy | Plan. Advise. Grow.';
+  const description = 'Digital marketing, website development and business growth consultancy for ambitious businesses.';
+  let enhanced = html
+    .replace(/<title>[^<]*<\/title>/, `<title>${escapeHtml(title)}</title>`)
+    .replace(/<meta name="description" content="[^"]*"/, `<meta name="description" content="${escapeHtml(description)}"`)
+    .replace(/<meta property="og:title" content="[^"]*"/, `<meta property="og:title" content="${escapeHtml(title)}"`)
+    .replace(/<meta property="og:description" content="[^"]*"/, `<meta property="og:description" content="${escapeHtml(description)}"`)
+    .replace(/<meta name="twitter:title" content="[^"]*"/, `<meta name="twitter:title" content="${escapeHtml(title)}"`)
+    .replace(/<meta name="twitter:description" content="[^"]*"/, `<meta name="twitter:description" content="${escapeHtml(description)}"`)
+    .replace(/<meta property="og:image" content="[^"]*" \/>/, '')
+    .replace(/<meta name="twitter:image" content="[^"]*" \/>/, '');
+  const additions = `<link rel="canonical" href="${escapeHtml(`${origin}/`)}"><meta property="og:url" content="${escapeHtml(`${origin}/`)}"><meta property="og:image" content="${escapeHtml(`${origin}/logo.png`)}"><meta name="twitter:image" content="${escapeHtml(`${origin}/logo.png`)}"><script type="application/ld+json">${JSON.stringify([organization, website, webPage]).replaceAll('<','\\u003c')}</script>`;
+  enhanced = enhanced.replace('</head>', `${additions}</head>`).replace('<div id="root"></div>', `<div id="root"></div>${fallback}`);
+  res.type('html').send(enhanced);
 });
 app.use(async (req, res, next) => {
   if (req.path === '/crm' || req.path.startsWith('/crm/') || req.path === '/login' || req.path.startsWith('/admin')) res.setHeader('X-Robots-Tag', 'noindex, nofollow');
