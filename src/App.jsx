@@ -100,7 +100,13 @@ function ConsultationModal({ open, onClose, services, phone }) {
                 <label>Email address<input required type="email" name="email" placeholder="you@company.com" /></label>
                 <label>Company name<input name="company" placeholder="Optional" /></label>
                 <label className="full">Interested service
-                  <select name="service"><option value="">Not sure yet</option>{services.map((service) => <option key={service.id} value={service.title}>{service.title}</option>)}</select>
+                  <select name="service">
+                    <option value="">Not sure yet</option>
+                    <option value="Business Growth">Business Growth</option>
+                    <option value="Digital Marketing">Digital Marketing</option>
+                    <option value="Website Development">Website Development</option>
+                    {services.map((service) => <option key={service.id} value={service.title}>{service.title}</option>)}
+                  </select>
                 </label>
                 <label className="full">Preferred contact method
                   <select name="preferredContact"><option>Email</option><option>Phone</option><option>WhatsApp</option></select>
