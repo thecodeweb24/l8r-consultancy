@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowDownToLine, ArrowRight, ArrowUpRight, BarChart3, BriefcaseBusiness, Check,
   ChevronLeft, ChevronRight, CircleUserRound, Clock3, LayoutDashboard, LogOut,
-  Menu, Pause, Phone, Play, Plus, Search, Send, Settings2, Sparkles, Target, Trash2, TrendingUp,
+  Menu, Moon, Pause, Phone, Play, Plus, Search, Send, Settings2, Sparkles, Sun, Target, Trash2, TrendingUp,
   Users, X
 } from 'lucide-react';
 import { gsap } from 'gsap';
@@ -133,12 +133,24 @@ function ConsultationModal({ open, onClose, services, phone }) {
 function Header({ onConsult }) {
   const [scrolled, setScrolled] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [menu, setMenu] = useState(false);
+  const [theme, setTheme] = useState(() => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
   useEffect(() => {
     const handler = () => setScrolled(window.matchMedia('(prefers-reduced-motion: reduce)').matches || window.scrollY > window.innerHeight * 1.8);
     window.addEventListener('scroll', handler);
     handler();
     return () => window.removeEventListener('scroll', handler);
   }, []);
+  function toggleTheme() {
+    const nextTheme = theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = nextTheme;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', nextTheme === 'dark' ? '#101713' : '#F8F7F3');
+    setTheme(nextTheme);
+    try {
+      window.localStorage.setItem('l8r-theme', nextTheme);
+    } catch (error) {
+      console.error('Could not save theme preference:', error);
+    }
+  }
   const links = [['Services', 'services'], ['Projects', 'work'], ['About', 'about'], ['Contact', 'contact']];
   return (
     <header className={scrolled ? 'header scrolled' : 'header'}>
@@ -149,6 +161,9 @@ function Header({ onConsult }) {
         {links.map(([label, id]) => <a key={id} href={`#${id}`} onClick={() => setMenu(false)}>{label}</a>)}
       </nav>
       <button className="header-cta" onClick={onConsult}>LET'S TALK <ArrowUpRight size={15} /></button>
+      <button className="theme-toggle" type="button" onClick={toggleTheme} aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`} aria-pressed={theme === 'dark'} title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}>
+        {theme === 'dark' ? <Sun size={17} aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />}
+      </button>
       <button className="menu-button" onClick={() => setMenu(!menu)} aria-label="Toggle menu">{menu ? <X /> : <Menu />}</button>
     </header>
   );
@@ -381,7 +396,7 @@ function ThreeHeroScene({ reducedMotion, scrollProgressRef }) {
       );
       floor.rotation.x = -Math.PI / 2;
       floor.position.y = -2.12;
-      floor.visible = layout !== 'mobile';
+      floor.visible = false;
       scene.add(floor);
       mirror = new Reflector(new THREE.PlaneGeometry(32, 32), {
         clipBias: 0.003,
@@ -391,7 +406,7 @@ function ThreeHeroScene({ reducedMotion, scrollProgressRef }) {
       });
       mirror.rotation.x = -Math.PI / 2;
       mirror.position.y = -2.1;
-      mirror.visible = layout !== 'mobile';
+      mirror.visible = false;
       scene.add(mirror);
 
       function resize() {
@@ -409,8 +424,8 @@ function ThreeHeroScene({ reducedMotion, scrollProgressRef }) {
         mobileAccentLight.intensity = layout === 'mobile' ? 7 : 0;
         platform.visible = layout !== 'mobile';
         platformEdge.visible = layout !== 'mobile';
-        floor.visible = layout !== 'mobile';
-        mirror.visible = layout !== 'mobile';
+        floor.visible = false;
+        mirror.visible = false;
         camera.updateProjectionMatrix();
         renderer.setPixelRatio(layout === 'mobile'
           ? Math.min(Math.max(window.devicePixelRatio || 1, 1.5), 2)
